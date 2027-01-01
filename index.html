@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>DeskGlow</title>
+  <meta name="theme-color" content="#05070d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
+  <link rel="icon" href="icon-512.png" type="image/png" sizes="512x512">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <style>
+    /* Optional 100% offline self-hosted font (takes priority if file exists) */
+    @font-face {
+      font-family: "Outfit Local";
+      src: url("./fonts/Outfit.woff2") format("woff2");
+      font-weight: 100 900;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --bg: #05070d;
+      --c1: #ff8c1a;
+      --c2: #ff3d68;
+      --c3: #ffd166;
+      --glow-strength: 1;
+      --brightness: 1;
+      --energy: 0;
+      --spring: cubic-bezier(0.22, 1, 0.36, 1);
+      --font-ui: "Outfit Local", "Outfit", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: #fff;
+      font-family: var(--font-ui);
+    }
+
+    .stage {
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      filter: brightness(var(--brightness));
+      transition: filter 0.25s ease;
+    }
+
+    canvas#fx {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .vignette {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(circle at center, transparent 38%, rgba(0, 0, 0, 0.62) 100%);
+      z-index: 2;
+    }
+
+    .clock-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 24px;
+      pointer-events: none;
+      transition: opacity 0.4s ease, transform 0.35s var(--spring);
+    }
+    .clock-layer.hidden { opacity: 0; transform: scale(0.95); }
+
+    .time-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(6px, 1.4vw, 18px);
+      transform: scale(calc(1 + var(--energy) * 0.04));
+      transition: transform 0.08s linear;
+    }
+
+    .date-line {
+      font-size: clamp(12px, 1.8vw, 18px);
+      font-weight: 600;
+      letter-spacing: 0.26em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.65);
+      text-shadow: 0 0 18px var(--c1);
+      text-align: center;
+    }
+
+    .ampm-tag {
+      font-size: clamp(12px, 1.8vw, 20px);
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      color: var(--c3);
+      text-shadow: 0 0 16px var(--c1);
+      align-self: flex-end;
+      margin-bottom: 10px;
+      margin-left: 4px;
+    }
+
+    /* 1. FLUORESCENT / NIXIE TUBES */
+    .tube {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-width: clamp(50px, 10.5vw, 126px);
+      height: clamp(82px, 17vw, 200px);
+      border-radius: 999px;
+      background: linear-gradient(110deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.03) 34%, rgba(0,0,0,0.28) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      box-shadow:
+        inset 0 0 28px rgba(0, 0, 0, 0.55),
+        inset 0 0 22px color-mix(in srgb, var(--c1) 45%, transparent),
+        0 0 calc(26px * var(--glow-strength)) color-mix(in srgb, var(--c1) 35%, transparent),
+        0 18px 36px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+    }
+    .tube::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        repeating-linear-gradient(0deg, rgba(255,255,255,0.035) 0 1px, transparent 1px 6px),
+        repeating-linear-gradient(90deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 6px);
+      pointer-events: none;
+    }
+    .tube::after {
+      content: "";
+      position: absolute;
+      top: 10px;
+      left: 16%;
+      width: 20%;
+      bottom: 14px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.28), transparent 70%);
+      filter: blur(2px);
+      pointer-events: none;
+    }
+    .tube-digit {
+      position: relative;
+      z-index: 1;
+      font-family: ui-monospace, "SF Mono", "Cascadia Mono", monospace;
+      font-size: clamp(46px, 9.6vw, 118px);
+      font-weight: 700;
+      color: #fff6e8;
+      text-shadow: 0 0 8px var(--c3), 0 0 22px var(--c1), 0 0 46px var(--c1), 0 0 72px var(--c2);
+      line-height: 1;
+    }
+    .tube-sep {
+      display: flex;
+      flex-direction: column;
+      gap: clamp(14px, 3vw, 34px);
+      padding: 0 2px;
+    }
+    .tube-dot {
+      width: clamp(9px, 1.5vw, 16px);
+      height: clamp(9px, 1.5vw, 16px);
+      border-radius: 50%;
+      background: var(--c3);
+      box-shadow: 0 0 12px var(--c1), 0 0 28px var(--c1);
+      animation: dotBlink 1s steps(1, end) infinite;
+    }
+    @keyframes dotBlink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0.25; } }
+
+    /* 2. LED DIGITAL */
+    .led-text {
+      font-family: ui-monospace, "SF Mono", "Courier New", monospace;
+      font-size: clamp(58px, 16vw, 198px);
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: var(--c3);
+      text-shadow: 0 0 10px var(--c1), 0 0 32px var(--c1), 0 0 70px var(--c2);
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      -webkit-text-stroke: 1px rgba(255, 255, 255, 0.28);
+    }
+
+    /* 3. MINIMAL GLASS */
+    .minimal-text {
+      font-size: clamp(64px, 18vw, 224px);
+      font-weight: 800;
+      letter-spacing: -0.05em;
+      line-height: 0.95;
+      color: rgba(255, 255, 255, 0.92);
+      text-shadow: 0 0 28px color-mix(in srgb, var(--c1) 65%, transparent), 0 18px 42px rgba(0, 0, 0, 0.45);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 4. FLIP CLOCK */
+    .flip-card {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-width: clamp(66px, 15vw, 178px);
+      height: clamp(86px, 19vw, 220px);
+      border-radius: 22px;
+      background: linear-gradient(180deg, rgba(28, 34, 48, 0.92) 0%, rgba(16, 20, 30, 0.96) 50%, rgba(22, 27, 40, 0.94) 50.5%, rgba(10, 14, 22, 0.98) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 22px 48px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+      perspective: 600px;
+    }
+    .flip-card::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 2px;
+      background: rgba(0, 0, 0, 0.72);
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08);
+      z-index: 3;
+    }
+    .flip-num {
+      font-size: clamp(48px, 11vw, 134px);
+      font-weight: 800;
+      line-height: 1;
+      color: var(--c3);
+      text-shadow: 0 0 26px color-mix(in srgb, var(--c1) 55%, transparent);
+      font-variant-numeric: tabular-nums;
+      display: inline-block;
+    }
+    .flip-card.flipping .flip-num {
+      animation: flipSnap 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes flipSnap {
+      0% { transform: rotateX(75deg) scale(0.96); opacity: 0.35; }
+      55% { transform: rotateX(-12deg) scale(1.02); opacity: 1; }
+      100% { transform: rotateX(0deg) scale(1); opacity: 1; }
+    }
+    .flip-sub-label {
+      position: absolute;
+      top: 10px;
+      left: 14px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.38);
+    }
+
+    /* 5. 7-SEGMENT DISPLAY */
+    .seg-row {
+      display: flex;
+      align-items: center;
+      gap: clamp(6px, 1.5vw, 18px);
+    }
+    .seg-digit {
+      width: clamp(36px, 7.8vw, 94px);
+      height: clamp(64px, 13.8vw, 166px);
+    }
+    .seg-digit path {
+      fill: rgba(255, 255, 255, 0.055);
+      transition: fill 0.12s ease, filter 0.12s ease;
+    }
+    .seg-digit path.on {
+      fill: var(--c3);
+      filter: drop-shadow(0 0 7px var(--c1)) drop-shadow(0 0 16px var(--c1));
+    }
+
+    /* 6. ANALOG DIAL */
+    .analog-wrap {
+      width: clamp(220px, 44vw, 390px);
+      height: clamp(220px, 44vw, 390px);
+      filter: drop-shadow(0 0 28px color-mix(in srgb, var(--c1) 28%, transparent));
+    }
+
+    /* 7. WORD CLOCK */
+    .word-clock {
+      max-width: min(88vw, 760px);
+      text-align: center;
+      font-size: clamp(28px, 6vw, 68px);
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.94);
+      text-shadow: 0 0 18px var(--c1), 0 0 42px var(--c2);
+    }
+    .word-clock .dim {
+      color: rgba(255, 255, 255, 0.28);
+      text-shadow: none;
+      font-weight: 600;
+    }
+
+    /* 8. STACKED TYPOGRAPHY */
+    .stacked-clock {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      line-height: 0.84;
+      font-variant-numeric: tabular-nums;
+    }
+    .stacked-hr {
+      font-size: clamp(92px, 23vw, 240px);
+      font-weight: 800;
+      letter-spacing: -0.05em;
+      color: #ffffff;
+      text-shadow: 0 0 34px color-mix(in srgb, var(--c1) 60%, transparent);
+    }
+    .stacked-min {
+      font-size: clamp(92px, 23vw, 240px);
+      font-weight: 800;
+      letter-spacing: -0.05em;
+      color: var(--c3);
+      text-shadow: 0 0 22px var(--c1), 0 0 58px var(--c2);
+    }
+    .stacked-sec {
+      margin-top: 10px;
+      font-size: clamp(14px, 2.2vw, 22px);
+      font-weight: 700;
+      letter-spacing: 0.3em;
+      color: rgba(255, 255, 255, 0.65);
+    }
+
+    /* Top Minimal Status Chip */
+    .top-bar {
+      position: fixed;
+      top: calc(14px + env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(12, 16, 28, 0.56);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 12px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.85);
+      transition: opacity 0.45s ease, transform 0.45s var(--spring);
+      white-space: nowrap;
+    }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.35);
+      transition: background 0.25s ease, box-shadow 0.25s ease;
+    }
+    .status-dot.live { background: #22c55e; box-shadow: 0 0 10px #22c55e; }
+    .status-dot.demo { background: var(--c1); box-shadow: 0 0 10px var(--c1); }
+
+    /* Floating Auto-Hide Control Dock */
+    .dock {
+      position: fixed;
+      bottom: calc(14px + env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 12;
+      width: min(95vw, 760px);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px 14px;
+      border-radius: 26px;
+      background: rgba(10, 14, 24, 0.64);
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.52);
+      transition: opacity 0.45s ease, transform 0.45s var(--spring);
+      max-height: 46vh;
+      overflow-y: auto;
+    }
+
+    body.ui-hidden .dock {
+      opacity: 0;
+      transform: translateX(-50%) translateY(26px);
+      pointer-events: none;
+    }
+    body.ui-hidden .top-bar {
+      opacity: 0;
+      transform: translateX(-50%) translateY(-18px);
+      pointer-events: none;
+    }
+    body.ui-hidden { cursor: none; }
+
+    .dock-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      font: inherit;
+      color: rgba(255, 255, 255, 0.8);
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 11px;
+      padding: 6px 10px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s var(--spring);
+    }
+    button:hover { background: rgba(255, 255, 255, 0.15); color: #fff; }
+    button:active { transform: scale(0.95); }
+    button.active {
+      background: linear-gradient(135deg, var(--c1), var(--c2));
+      color: #fff;
+      border-color: transparent;
+      box-shadow: 0 4px 16px color-mix(in srgb, var(--c1) 45%, transparent);
+    }
+
+    .swatches { display: flex; align-items: center; gap: 7px; }
+    .swatch {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      padding: 0;
+      border: 2px solid rgba(255, 255, 255, 0.22);
+      cursor: pointer;
+      transition: transform 0.2s var(--spring), border-color 0.2s ease;
+    }
+    .swatch.active { transform: scale(1.18); border-color: #fff; }
+
+    .sliders {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      width: 100%;
+    }
+    .slider-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.65);
+    }
+    .slider-box input[type="range"] {
+      flex: 1;
+      accent-color: var(--c1);
+      height: 4px;
+      cursor: pointer;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <canvas id="fx"></canvas>
+    <div class="vignette"></div>
+
+    <div id="clockLayer" class="clock-layer">
+      <div id="timeWrap" class="time-wrap"></div>
+      <div id="dateLine" class="date-line"></div>
+    </div>
+  </div>
+
+  <!-- Auto-Hiding Top Status -->
+  <div class="top-bar">
+    <span id="statusDot" class="status-dot"></span>
+    <span id="statusText">DeskGlow · Move mouse or tap for controls</span>
+  </div>
+
+  <!-- Auto-Hiding Frosted Dock -->
+  <div class="dock" id="dock">
+    <!-- Row 1: Clock Faces -->
+    <div class="dock-row">
+      <div class="pill-group" id="clockBtns">
+        <button data-clock="tubes" class="active">Tubes</button>
+        <button data-clock="flip">Flip</button>
+        <button data-clock="seg">7-Seg</button>
+        <button data-clock="led">LED</button>
+        <button data-clock="analog">Analog</button>
+        <button data-clock="word">Word</button>
+        <button data-clock="stacked">Stacked</button>
+        <button data-clock="minimal">Minimal</button>
+        <button data-clock="none">Light</button>
+      </div>
+    </div>
+
+    <!-- Row 2: Actions & Timer -->
+    <div class="dock-row">
+      <div class="pill-group">
+        <button id="micBtn" onclick="toggleMic()">Mic Off</button>
+        <button id="demoBtn" onclick="toggleDemo()">Demo</button>
+        <button id="fmtBtn" onclick="toggle24h()">24H</button>
+        <button id="secBtn" class="active" onclick="toggleSeconds()">Sec</button>
+      </div>
+      <div class="pill-group">
+        <button id="pomo25Btn" onclick="togglePomodoro(25)">25m</button>
+        <button id="pomo5Btn" onclick="togglePomodoro(5)">5m</button>
+        <button id="pomo15Btn" onclick="togglePomodoro(15)">15m</button>
+        <button id="pomoStopBtn" class="hidden" onclick="stopPomodoro()">Stop</button>
+        <button id="fsBtn" onclick="toggleFullscreen()">Full</button>
+        <button id="installBtn" class="hidden" onclick="installPWA()">Install</button>
+      </div>
+    </div>
+
+    <!-- Row 3: Visualizations & Themes -->
+    <div class="dock-row">
+      <div class="pill-group" id="vizBtns">
+        <button data-viz="aurora" class="active">Aurora</button>
+        <button data-viz="bars">Spectrum</button>
+        <button data-viz="wave">Wave</button>
+        <button data-viz="halo">Halo</button>
+        <button data-viz="wash">Wash</button>
+      </div>
+
+      <div class="swatches" id="themeSwatches">
+        <button class="swatch active" data-theme="amber" title="Nixie Amber" style="background:linear-gradient(135deg,#ff8c1a,#ff3d68);"></button>
+        <button class="swatch" data-theme="cyan" title="Cyber Cyan" style="background:linear-gradient(135deg,#00e5ff,#2979ff);"></button>
+        <button class="swatch" data-theme="synth" title="Synthwave" style="background:linear-gradient(135deg,#ff2a85,#8b5cf6);"></button>
+        <button class="swatch" data-theme="emerald" title="Emerald Matrix" style="background:linear-gradient(135deg,#10b981,#06b6d4);"></button>
+        <button class="swatch" data-theme="ice" title="Soft White" style="background:linear-gradient(135deg,#ffffff,#94a3b8);"></button>
+        <button class="swatch" data-theme="rgb" title="RGB Cycle" style="background:conic-gradient(#ff3d68,#ffd166,#10b981,#00e5ff,#8b5cf6,#ff3d68);"></button>
+      </div>
+    </div>
+
+    <!-- Row 4: Sliders -->
+    <div class="sliders">
+      <label class="slider-box">
+        <span>Bright</span>
+        <input type="range" id="brightRange" min="0.25" max="1.4" step="0.05" value="1">
+      </label>
+      <label class="slider-box">
+        <span>React</span>
+        <input type="range" id="sensRange" min="0.4" max="2.6" step="0.1" value="1.3">
+      </label>
+    </div>
+  </div>
+
+  <script>
+    const THEMES = {
+      amber:   { c1: '#ff8c1a', c2: '#ff3d68', c3: '#ffe19c', rgb: false },
+      cyan:    { c1: '#00d9ff', c2: '#3b82f6', c3: '#cffafe', rgb: false },
+      synth:   { c1: '#ff2a85', c2: '#8b5cf6', c3: '#fbcfe8', rgb: false },
+      emerald: { c1: '#10b981', c2: '#06b6d4', c3: '#d1fae5', rgb: false },
+      ice:     { c1: '#cbd5e1', c2: '#64748b', c3: '#ffffff', rgb: false },
+      rgb:     { c1: '#ff3d68', c2: '#00e5ff', c3: '#ffffff', rgb: true }
+    };
+
+    const SEG_MAP = {
+      '0': [1,1,1,1,1,1,0],
+      '1': [0,1,1,0,0,0,0],
+      '2': [1,1,0,1,1,0,1],
+      '3': [1,1,1,1,0,0,1],
+      '4': [0,1,1,0,0,1,1],
+      '5': [1,0,1,1,0,1,1],
+      '6': [1,0,1,1,1,1,1],
+      '7': [1,1,1,0,0,0,0],
+      '8': [1,1,1,1,1,1,1],
+      '9': [1,1,1,1,0,1,1]
+    };
+
+    const SEG_PATHS = [
+      'M14 6 L46 6 L51 11 L46 16 L14 16 L9 11 Z',
+      'M48 13 L53 18 L53 45 L48 50 L43 45 L43 18 Z',
+      'M48 54 L53 59 L53 86 L48 91 L43 86 L43 59 Z',
+      'M14 88 L46 88 L51 93 L46 98 L14 98 L9 93 Z',
+      'M12 54 L17 59 L17 86 L12 91 L7 86 L7 59 Z',
+      'M12 13 L17 18 L17 45 L12 50 L7 45 L7 18 Z',
+      'M14 47 L46 47 L51 52 L46 57 L14 57 L9 52 Z'
+    ];
+
+    const STORE_KEY = 'deskglow_prefs_v3';
+    const defaults = {
+      clock: 'tubes',
+      viz: 'aurora',
+      theme: 'amber',
+      is24h: true,
+      showSec: true,
+      brightness: 1,
+      sensitivity: 1.3
+    };
+    let prefs = loadPrefs();
+
+    function loadPrefs() {
+      try { return { ...defaults, ...JSON.parse(localStorage.getItem(STORE_KEY) || '{}') }; }
+      catch (e) { return { ...defaults }; }
+    }
+    function savePrefs() {
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(prefs)); } catch (e) {}
+    }
+
+    const canvas = document.getElementById('fx');
+    const ctx = canvas.getContext('2d');
+    const clockLayer = document.getElementById('clockLayer');
+    const timeWrap = document.getElementById('timeWrap');
+    const dateLine = document.getElementById('dateLine');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+
+    let W = 0, H = 0, dpr = 1;
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = Math.floor(W * dpr);
+      canvas.height = Math.floor(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    let activeColors = { ...THEMES[prefs.theme] };
+    function applyTheme(name) {
+      prefs.theme = name;
+      const t = THEMES[name] || THEMES.amber;
+      activeColors = { ...t };
+      document.documentElement.style.setProperty('--c1', t.c1);
+      document.documentElement.style.setProperty('--c2', t.c2);
+      document.documentElement.style.setProperty('--c3', t.c3);
+      document.querySelectorAll('#themeSwatches .swatch').forEach(el => {
+        el.classList.toggle('active', el.dataset.theme === name);
+      });
+      savePrefs();
+    }
+
+    function hslToHex(h, s, l) {
+      h = ((h % 360) + 360) % 360;
+      const a = s * Math.min(l, 1 - l);
+      const f = n => {
+        const k = (n + h / 30) % 12;
+        const c = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+        return Math.round(255 * c).toString(16).padStart(2, '0');
+      };
+      return `#${f(0)}${f(8)}${f(4)}`;
+    }
+
+    /* Pomodoro State */
+    let pomoEnd = 0;
+    let pomoLabel = '';
+    function playChime() {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        const ac = new AC();
+        const t = ac.currentTime;
+        [523.25, 659.25, 783.99].forEach((freq, i) => {
+          const osc = ac.createOscillator();
+          const g = ac.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t + i * 0.16);
+          g.gain.setValueAtTime(0.001, t + i * 0.16);
+          g.gain.exponentialRampToValueAtTime(0.28, t + i * 0.16 + 0.04);
+          g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.16 + 0.55);
+          osc.connect(g);
+          g.connect(ac.destination);
+          osc.start(t + i * 0.16);
+          osc.stop(t + i * 0.16 + 0.6);
+        });
+      } catch (e) {}
+    }
+
+    function togglePomodoro(mins) {
+      pomoEnd = Date.now() + mins * 60 * 1000;
+      pomoLabel = mins === 25 ? 'Focus Session' : 'Break Timer';
+      document.getElementById('pomoStopBtn').classList.remove('hidden');
+      [25, 5, 15].forEach(m => {
+        document.getElementById(`pomo${m}Btn`).classList.toggle('active', m === mins);
+      });
+      lastClockKey = '';
+      renderClock();
+    }
+
+    function stopPomodoro() {
+      pomoEnd = 0;
+      pomoLabel = '';
+      document.getElementById('pomoStopBtn').classList.add('hidden');
+      [25, 5, 15].forEach(m => document.getElementById(`pomo${m}Btn`).classList.remove('active'));
+      lastClockKey = '';
+      renderClock();
+    }
+
+    function segSvg(char) {
+      const bits = SEG_MAP[char] || [0,0,0,0,0,0,0];
+      return `<svg class="seg-digit" viewBox="0 0 60 104">${SEG_PATHS.map((d, i) => `<path d="${d}" class="${bits[i] ? 'on' : ''}"/>`).join('')}</svg>`;
+    }
+
+    function toWords(h24, m) {
+      const nums = ['TWELVE','ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN','EIGHT','NINE','TEN','ELEVEN','TWELVE'];
+      let h = h24 % 12;
+      let prefix = '';
+      if (m < 3) prefix = 'EXACTLY';
+      else if (m < 8) prefix = 'FIVE PAST';
+      else if (m < 13) prefix = 'TEN PAST';
+      else if (m < 18) prefix = 'QUARTER PAST';
+      else if (m < 23) prefix = 'TWENTY PAST';
+      else if (m < 28) prefix = 'TWENTY FIVE PAST';
+      else if (m < 33) prefix = 'HALF PAST';
+      else if (m < 38) { prefix = 'TWENTY FIVE TO'; h = (h + 1) % 12; }
+      else if (m < 43) { prefix = 'TWENTY TO'; h = (h + 1) % 12; }
+      else if (m < 48) { prefix = 'QUARTER TO'; h = (h + 1) % 12; }
+      else if (m < 53) { prefix = 'TEN TO'; h = (h + 1) % 12; }
+      else if (m < 58) { prefix = 'FIVE TO'; h = (h + 1) % 12; }
+      else { prefix = 'ALMOST'; h = (h + 1) % 12; }
+      const hrWord = nums[h] || 'TWELVE';
+      const suffix = m < 3 ? "O'CLOCK" : '';
+      return `<span class="dim">IT IS</span> ${prefix} ${hrWord}${suffix ? ' ' + suffix : ''}`;
+    }
+
+    let lastClockKey = '';
+    let prevFlipH = '', prevFlipM = '', prevFlipS = '';
+
+    function renderClock() {
+      clockLayer.classList.toggle('hidden', prefs.clock === 'none' && !pomoEnd);
+      if (prefs.clock === 'none' && !pomoEnd) return;
+
+      const now = new Date();
+      let hh, mm, ss, ampm = '', subText = '';
+
+      if (pomoEnd > 0) {
+        const left = Math.max(0, Math.ceil((pomoEnd - Date.now()) / 1000));
+        if (left === 0) {
+          stopPomodoro();
+          playChime();
+          statusText.textContent = 'Timer complete!';
+          return;
+        }
+        hh = String(Math.floor(left / 60)).padStart(2, '0');
+        mm = String(left % 60).padStart(2, '0');
+        ss = '00';
+        subText = pomoLabel;
+      } else {
+        let h = now.getHours();
+        ampm = h >= 12 ? 'PM' : 'AM';
+        if (!prefs.is24h) h = h % 12 || 12;
+        hh = String(h).padStart(2, '0');
+        mm = String(now.getMinutes()).padStart(2, '0');
+        ss = String(now.getSeconds()).padStart(2, '0');
+        subText = now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+      }
+
+      const showSeconds = prefs.showSec && !pomoEnd;
+      const key = `${prefs.clock}-${pomoEnd ? 'P' : 'C'}-${hh}:${mm}:${showSeconds ? ss : ''}-${prefs.is24h ? '' : ampm}`;
+      if (key === lastClockKey) return;
+      lastClockKey = key;
+
+      if (prefs.clock === 'tubes') {
+        const tube = d => `<div class="tube"><span class="tube-digit">${d}</span></div>`;
+        const sep = `<div class="tube-sep"><span class="tube-dot"></span><span class="tube-dot"></span></div>`;
+        timeWrap.innerHTML =
+          tube(hh[0]) + tube(hh[1]) + sep + tube(mm[0]) + tube(mm[1]) +
+          (showSeconds ? sep + tube(ss[0]) + tube(ss[1]) : '') +
+          (!prefs.is24h && !pomoEnd ? `<span class="ampm-tag">${ampm}</span>` : '');
+      } else if (prefs.clock === 'flip') {
+        const hFlip = hh !== prevFlipH ? 'flipping' : '';
+        const mFlip = mm !== prevFlipM ? 'flipping' : '';
+        const sFlip = ss !== prevFlipS ? 'flipping' : '';
+        prevFlipH = hh; prevFlipM = mm; prevFlipS = ss;
+        const lblH = pomoEnd ? 'MIN' : (prefs.is24h ? '24H' : ampm);
+        const lblM = pomoEnd ? 'SEC' : 'MIN';
+        timeWrap.innerHTML =
+          `<div class="flip-card ${hFlip}"><span class="flip-sub-label">${lblH}</span><span class="flip-num">${hh}</span></div>` +
+          `<div class="flip-card ${mFlip}"><span class="flip-sub-label">${lblM}</span><span class="flip-num">${mm}</span></div>` +
+          (showSeconds ? `<div class="flip-card ${sFlip}" style="min-width:clamp(54px,11vw,128px);height:clamp(86px,19vw,220px);"><span class="flip-sub-label">SEC</span><span class="flip-num" style="font-size:clamp(34px,7.6vw,92px);opacity:0.82;">${ss}</span></div>` : '');
+      } else if (prefs.clock === 'seg') {
+        const sep = `<div class="tube-sep"><span class="tube-dot"></span><span class="tube-dot"></span></div>`;
+        timeWrap.innerHTML =
+          `<div class="seg-row">${segSvg(hh[0])}${segSvg(hh[1])}${sep}${segSvg(mm[0])}${segSvg(mm[1])}${showSeconds ? sep + segSvg(ss[0]) + segSvg(ss[1]) : ''}</div>` +
+          (!prefs.is24h && !pomoEnd ? `<span class="ampm-tag">${ampm}</span>` : '');
+      } else if (prefs.clock === 'led') {
+        timeWrap.innerHTML = `<div class="led-text">${hh}:${mm}${showSeconds ? ':' + ss : ''}</div>${!prefs.is24h && !pomoEnd ? `<span class="ampm-tag">${ampm}</span>` : ''}`;
+      } else if (prefs.clock === 'analog' && !pomoEnd) {
+        const hDeg = ((now.getHours() % 12) + now.getMinutes() / 60) * 30;
+        const mDeg = (now.getMinutes() + now.getSeconds() / 60) * 6;
+        const sDeg = now.getSeconds() * 6;
+        let ticks = '';
+        for (let i = 0; i < 12; i++) {
+          const major = i % 3 === 0;
+          ticks += `<line x1="150" y1="${major ? 18 : 22}" x2="150" y2="${major ? 34 : 30}" stroke="${major ? 'var(--c3)' : 'rgba(255,255,255,0.38)'}" stroke-width="${major ? 4 : 2}" stroke-linecap="round" transform="rotate(${i * 30} 150 150)"/>`;
+        }
+        timeWrap.innerHTML = `
+          <svg class="analog-wrap" viewBox="0 0 300 300">
+            <circle cx="150" cy="150" r="138" fill="rgba(5,7,13,0.35)" stroke="var(--c1)" stroke-width="2.5" stroke-opacity="0.55"/>
+            ${ticks}
+            <line x1="150" y1="150" x2="150" y2="82" stroke="#fff" stroke-width="7" stroke-linecap="round" transform="rotate(${hDeg} 150 150)"/>
+            <line x1="150" y1="150" x2="150" y2="48" stroke="var(--c3)" stroke-width="4.5" stroke-linecap="round" transform="rotate(${mDeg} 150 150)"/>
+            ${showSeconds ? `<line x1="150" y1="168" x2="150" y2="38" stroke="var(--c2)" stroke-width="2.5" stroke-linecap="round" transform="rotate(${sDeg} 150 150)"/>` : ''}
+            <circle cx="150" cy="150" r="7" fill="var(--c1)"/>
+          </svg>`;
+      } else if (prefs.clock === 'word' && !pomoEnd) {
+        timeWrap.innerHTML = `<div class="word-clock">${toWords(now.getHours(), now.getMinutes())}</div>`;
+      } else if (prefs.clock === 'stacked') {
+        timeWrap.innerHTML = `
+          <div class="stacked-clock">
+            <div class="stacked-hr">${hh}</div>
+            <div class="stacked-min">${mm}</div>
+            ${showSeconds ? `<div class="stacked-sec">${ss}</div>` : ''}
+          </div>`;
+      } else {
+        timeWrap.innerHTML = `<div class="minimal-text">${hh}:${mm}${showSeconds ? '<span style="font-size:0.42em;opacity:0.55;margin-left:8px;">' + ss + '</span>' : ''}</div>${!prefs.is24h && !pomoEnd ? `<span class="ampm-tag">${ampm}</span>` : ''}`;
+      }
+
+      dateLine.textContent = subText;
+    }
+
+    let audioCtx = null, analyser = null, micStream = null;
+    let freqData = new Uint8Array(64);
+    let timeData = new Uint8Array(128);
+    let micOn = false, demoOn = false;
+    let energy = 0, bass = 0;
+
+    async function toggleMic() {
+      if (micOn) { stopMic(); return; }
+      try {
+        stopDemo();
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const AC = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AC();
+        const src = audioCtx.createMediaStreamSource(stream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.78;
+        src.connect(analyser);
+        freqData = new Uint8Array(analyser.frequencyBinCount);
+        timeData = new Uint8Array(analyser.fftSize);
+        micStream = stream;
+        micOn = true;
+        updateAudioUI();
+        requestWakeLock();
+      } catch (e) {
+        statusText.textContent = 'Microphone permission blocked';
+      }
+    }
+
+    function stopMic() {
+      micOn = false;
+      if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+      if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+      analyser = null;
+      updateAudioUI();
+    }
+
+    function toggleDemo() {
+      if (demoOn) stopDemo();
+      else { stopMic(); demoOn = true; updateAudioUI(); }
+    }
+
+    function stopDemo() {
+      demoOn = false;
+      updateAudioUI();
+    }
+
+    function updateAudioUI() {
+      document.getElementById('micBtn').textContent = micOn ? 'Mic Live' : 'Mic Off';
+      document.getElementById('micBtn').classList.toggle('active', micOn);
+      document.getElementById('demoBtn').classList.toggle('active', demoOn);
+      statusDot.className = 'status-dot' + (micOn ? ' live' : demoOn ? ' demo' : '');
+      statusText.textContent = micOn
+        ? 'Listening to room audio'
+        : demoOn
+          ? 'Demo Pulse active'
+          : 'DeskGlow · Ambient Mode';
+    }
+
+    function sampleAudio(t) {
+      if (micOn && analyser) {
+        analyser.getByteFrequencyData(freqData);
+        analyser.getByteTimeDomainData(timeData);
+        let sum = 0, bSum = 0;
+        for (let i = 0; i < freqData.length; i++) sum += freqData[i];
+        for (let i = 0; i < 8; i++) bSum += freqData[i];
+        energy += (Math.min(1, (sum / (freqData.length * 255)) * prefs.sensitivity) - energy) * 0.28;
+        bass += (Math.min(1, (bSum / (8 * 255)) * prefs.sensitivity) - bass) * 0.34;
+      } else if (demoOn) {
+        const beat = Math.pow(Math.max(0, Math.sin(t * 2.1 * Math.PI)), 6);
+        const sub = 0.25 + 0.15 * Math.sin(t * 1.1);
+        bass = Math.min(1, (beat * 0.82 + 0.14) * prefs.sensitivity * 0.85);
+        energy = Math.min(1, (beat * 0.55 + sub) * prefs.sensitivity * 0.85);
+        for (let i = 0; i < freqData.length; i++) {
+          const shape = Math.exp(-Math.pow((i - 10) / 18, 2));
+          freqData[i] = Math.min(255, Math.max(8, (shape * beat * 220 + (Math.sin(t * 7 + i * 0.5) * 0.5 + 0.5) * 70)));
+        }
+        for (let i = 0; i < timeData.length; i++) {
+          timeData[i] = 128 + Math.sin(i * 0.18 + t * 14) * (20 + beat * 48);
+        }
+      } else {
+        const idle = 0.12 + 0.06 * Math.sin(t * 0.9);
+        energy += (idle - energy) * 0.05;
+        bass += (idle - bass) * 0.05;
+        for (let i = 0; i < freqData.length; i++) freqData[i] = 18 + 16 * Math.sin(t * 1.6 + i * 0.32);
+        for (let i = 0; i < timeData.length; i++) timeData[i] = 128 + Math.sin(i * 0.12 + t * 2.4) * 9;
+      }
+      document.documentElement.style.setProperty('--energy', energy.toFixed(3));
+    }
+
+    function draw(nowMs) {
+      const t = nowMs * 0.001;
+      sampleAudio(t);
+
+      if (prefs.theme === 'rgb') {
+        const h1 = (t * 24 + bass * 40) % 360;
+        const c1 = hslToHex(h1, 0.92, 0.56);
+        const c2 = hslToHex(h1 + 110, 0.92, 0.54);
+        const c3 = hslToHex(h1 + 25, 0.95, 0.86);
+        activeColors = { c1, c2, c3, rgb: true };
+        document.documentElement.style.setProperty('--c1', c1);
+        document.documentElement.style.setProperty('--c2', c2);
+        document.documentElement.style.setProperty('--c3', c3);
+      }
+
+      const { c1, c2, c3 } = activeColors;
+      ctx.fillStyle = prefs.viz === 'wash' ? 'rgba(5,7,13,1)' : 'rgba(5,7,13,0.28)';
+      ctx.fillRect(0, 0, W, H);
+
+      if (prefs.viz === 'wash') {
+        const g = ctx.createRadialGradient(W * 0.5, H * 0.5, 20, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
+        g.addColorStop(0, c1 + Math.round((0.35 + bass * 0.45) * 255).toString(16).padStart(2, '0'));
+        g.addColorStop(0.55, c2 + Math.round((0.2 + energy * 0.3) * 255).toString(16).padStart(2, '0'));
+        g.addColorStop(1, '#05070d');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+      } else if (prefs.viz === 'aurora') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        const blobs = [
+          { x: W * (0.28 + 0.14 * Math.sin(t * 0.38)), y: H * (0.42 + 0.14 * Math.cos(t * 0.29)), r: Math.max(W, H) * (0.34 + bass * 0.18), col: c1 },
+          { x: W * (0.72 + 0.13 * Math.cos(t * 0.33)), y: H * (0.58 + 0.15 * Math.sin(t * 0.25)), r: Math.max(W, H) * (0.36 + energy * 0.2), col: c2 },
+          { x: W * (0.5 + 0.12 * Math.sin(t * 0.22)),  y: H * (0.26 + 0.08 * Math.cos(t * 0.41)), r: Math.max(W, H) * (0.24 + bass * 0.12), col: c3 }
+        ];
+        blobs.forEach(b => {
+          const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+          g.addColorStop(0, b.col + 'aa');
+          g.addColorStop(0.45, b.col + '33');
+          g.addColorStop(1, 'transparent');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      } else if (prefs.viz === 'bars') {
+        const count = Math.min(48, freqData.length);
+        const gap = Math.max(3, W * 0.006);
+        const bw = (W - gap * (count + 1)) / count;
+        const grad = ctx.createLinearGradient(0, H, 0, H * 0.25);
+        grad.addColorStop(0, c2);
+        grad.addColorStop(0.55, c1);
+        grad.addColorStop(1, c3);
+        ctx.fillStyle = grad;
+        ctx.shadowColor = c1;
+        ctx.shadowBlur = 18;
+        for (let i = 0; i < count; i++) {
+          const v = (freqData[i] / 255) * (0.45 + prefs.sensitivity * 0.55);
+          const bh = Math.max(6, Math.min(H * 0.72, v * H * 0.62));
+          const x = gap + i * (bw + gap);
+          ctx.beginPath();
+          ctx.roundRect(x, H - bh - 12, bw, bh, bw * 0.4);
+          ctx.fill();
+        }
+        ctx.shadowBlur = 0;
+      } else if (prefs.viz === 'wave') {
+        ctx.save();
+        const mid = H * 0.5;
+        ctx.lineWidth = 3 + bass * 4;
+        ctx.strokeStyle = c1;
+        ctx.shadowColor = c1;
+        ctx.shadowBlur = 24;
+        ctx.beginPath();
+        for (let i = 0; i < timeData.length; i++) {
+          const x = (i / (timeData.length - 1)) * W;
+          const y = mid + ((timeData[i] - 128) / 128) * H * 0.34 * prefs.sensitivity;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = c2;
+        ctx.globalAlpha = 0.5;
+        ctx.beginPath();
+        for (let i = 0; i < timeData.length; i++) {
+          const x = (i / (timeData.length - 1)) * W;
+          const y = mid - ((timeData[i] - 128) / 128) * H * 0.24 * prefs.sensitivity;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      } else if (prefs.viz === 'halo') {
+        const cx = W * 0.5, cy = H * 0.5;
+        const baseR = Math.min(W, H) * 0.28 + bass * 38;
+        ctx.save();
+        ctx.shadowColor = c1;
+        ctx.shadowBlur = 28;
+        ctx.strokeStyle = c1;
+        ctx.lineWidth = 3 + bass * 4;
+        ctx.beginPath();
+        const segs = 64;
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          const v = (freqData[i % freqData.length] / 255) * 48 * prefs.sensitivity;
+          const r = baseR + v;
+          const x = cx + Math.cos(a) * r;
+          const y = cy + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      renderClock();
+      requestAnimationFrame(draw);
+    }
+
+    document.querySelectorAll('#clockBtns button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        prefs.clock = btn.dataset.clock;
+        document.querySelectorAll('#clockBtns button').forEach(b => b.classList.toggle('active', b === btn));
+        savePrefs();
+        lastClockKey = '';
+        renderClock();
+      });
+    });
+
+    document.querySelectorAll('#vizBtns button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        prefs.viz = btn.dataset.viz;
+        document.querySelectorAll('#vizBtns button').forEach(b => b.classList.toggle('active', b === btn));
+        savePrefs();
+      });
+    });
+
+    document.querySelectorAll('#themeSwatches .swatch').forEach(btn => {
+      btn.addEventListener('click', () => applyTheme(btn.dataset.theme));
+    });
+
+    document.getElementById('brightRange').addEventListener('input', e => {
+      prefs.brightness = parseFloat(e.target.value);
+      document.documentElement.style.setProperty('--brightness', prefs.brightness);
+      savePrefs();
+    });
+
+    document.getElementById('sensRange').addEventListener('input', e => {
+      prefs.sensitivity = parseFloat(e.target.value);
+      savePrefs();
+    });
+
+    function toggle24h() {
+      prefs.is24h = !prefs.is24h;
+      document.getElementById('fmtBtn').textContent = prefs.is24h ? '24H' : '12H';
+      savePrefs();
+      lastClockKey = '';
+      renderClock();
+    }
+
+    function toggleSeconds() {
+      prefs.showSec = !prefs.showSec;
+      document.getElementById('secBtn').classList.toggle('active', prefs.showSec);
+      savePrefs();
+      lastClockKey = '';
+      renderClock();
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+        requestWakeLock();
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    }
+
+    let wakeLock = null;
+    async function requestWakeLock() {
+      try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+    }
+
+    let hideTimer = null;
+    function wakeUI() {
+      document.body.classList.remove('ui-hidden');
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => document.body.classList.add('ui-hidden'), 4200);
+    }
+    ['mousemove', 'mousedown', 'touchstart', 'keydown'].forEach(ev => {
+      window.addEventListener(ev, wakeUI, { passive: true });
+    });
+    wakeUI();
+
+    let deferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', e => {
+      deferredPrompt = e;
+      document.getElementById('installBtn').classList.remove('hidden');
+    });
+    function installPWA() {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.finally(() => {
+        deferredPrompt = null;
+        document.getElementById('installBtn').classList.add('hidden');
+      });
+    }
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+
+    document.querySelectorAll('#clockBtns button').forEach(b => b.classList.toggle('active', b.dataset.clock === prefs.clock));
+    document.querySelectorAll('#vizBtns button').forEach(b => b.classList.toggle('active', b.dataset.viz === prefs.viz));
+    document.getElementById('fmtBtn').textContent = prefs.is24h ? '24H' : '12H';
+    document.getElementById('secBtn').classList.toggle('active', prefs.showSec);
+    document.getElementById('brightRange').value = prefs.brightness;
+    document.getElementById('sensRange').value = prefs.sensitivity;
+    document.documentElement.style.setProperty('--brightness', prefs.brightness);
+    applyTheme(prefs.theme);
+    requestWakeLock();
+    requestAnimationFrame(draw);
+  </script>
+</body>
+</html>
